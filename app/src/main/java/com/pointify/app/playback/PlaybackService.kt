@@ -57,6 +57,20 @@ class PlaybackService : MediaLibraryService() {
 
     private inner class LibraryCallback : MediaLibrarySession.Callback {
 
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): MediaSession.ConnectionResult {
+            val lib = session as? MediaLibrarySession
+            val allowed = controller.uid == android.os.Process.myUid() ||
+                controller.isTrusted ||
+                (lib?.isMediaNotificationController(controller) == true) ||
+                (lib?.isAutoCompanionController(controller) == true) ||
+                (lib?.isAutomotiveController(controller) == true)
+            return if (allowed) super.onConnect(session, controller)
+                   else MediaSession.ConnectionResult.reject()
+        }
+
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
@@ -111,12 +125,13 @@ class PlaybackService : MediaLibraryService() {
             mediaItems: MutableList<MediaItem>
         ): ListenableFuture<MutableList<MediaItem>> {
             val future = SettableFuture.create<MutableList<MediaItem>>()
+            val callerIsSelf = controller.uid == android.os.Process.myUid()
             serviceScope.launch {
                 val app = PointifyApplication.get()
                 val resolved = mutableListOf<MediaItem>()
                 for (item in mediaItems) {
-                    if (item.localConfiguration != null) {
-                        // In-app PlayerHolder already provides URI-backed items.
+                    if (callerIsSelf && item.localConfiguration != null) {
+                        // In-app PlayerHolder provides URI-backed items. Trust only our own UID.
                         resolved += item
                     } else {
                         resolved += MediaItemTree.resolveQueue(
